@@ -259,18 +259,30 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
     );
     if (won == true && mounted) {
       final service = AppScope.of(context).service;
-      final earned = service.recordQuickChallengeWin();
+      final before = service.progress.coins;
+      service.recordQuickChallengeWin();
+      final gained = service.progress.coins - before;
       AudioService.instance.play(Sfx.coin);
       setState(() => _challengeWon = true);
-      _showBadgeSnack(earned);
+      _showCoinMessage(gained);
     }
   }
 
-  void _showBadgeSnack(List<Achievement> earned) {
-    if (earned.isEmpty) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('New badge: ${earned.first.emoji} ${earned.first.title}')),
-    );
+  void _showCoinMessage(int gained) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.green,
+          duration: const Duration(seconds: 3),
+          content: Text(
+            'Successfully gained extra $gained coins! 🪙',
+            style: AppText.body(Colors.white).copyWith(fontWeight: FontWeight.w700),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
   }
 
   String get _hint {

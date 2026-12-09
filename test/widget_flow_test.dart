@@ -245,6 +245,38 @@ void main() {
     expect(service.progress.coins, before + 5);
   });
 
+  testWidgets('journey: winning the quick challenge says how many extra coins were gained', (tester) async {
+    final service = await pumpApp(
+      tester,
+      home: JourneyScreen(from: locationById(1), to: locationById(2)),
+    );
+    await step(tester, 300);
+    await tester.tap(find.text('Skip'));
+    await step(tester, 600);
+    await step(tester, 1500); // let the arrival card finish sliding in
+    final before = service.progress.coins;
+
+    await tester.tap(find.textContaining('Quick challenge'));
+    await step(tester, 600);
+    // Try each option; wrong ones grey out, the right one closes the sheet.
+    final keys = tester
+        .widgetList(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('quick_')))
+        .map((w) => w.key!)
+        .toList();
+    expect(keys, isNotEmpty);
+    for (final key in keys) {
+      if (find.byKey(key).evaluate().isEmpty) break;
+      await tester.tap(find.byKey(key));
+      await step(tester, 500);
+    }
+    await step(tester, 800);
+
+    expect(service.progress.coins, before + 5);
+    expect(find.textContaining('Successfully gained extra 5 coins'), findsOneWidget);
+    expect(find.textContaining('New badge'), findsNothing);
+    await step(tester, 4000); // let the message disappear
+  });
+
   testWidgets('wrong answer: try again, then the solution is revealed', (tester) async {
     final service = await pumpApp(tester, home: GameScreen(location: locationById(1)));
     await step(tester, 300);

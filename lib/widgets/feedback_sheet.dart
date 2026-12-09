@@ -84,7 +84,7 @@ class FeedbackSheet extends StatelessWidget {
                       .scale(duration: 400.ms, curve: Curves.elasticOut),
                   const SizedBox(width: 12),
                   Expanded(child: Text(title, style: AppText.heading())),
-                  if (correct) StatChip(emoji: '⭐', value: '+$points', color: AppColors.yellow),
+                  if (correct) StatChip(emoji: '⭐', value: '+$points', color: AppColors.sky),
                 ],
               ),
               if (!finished) ...[
@@ -107,7 +107,7 @@ class FeedbackSheet extends StatelessWidget {
               const SizedBox(height: 16),
               CartoonButton(
                 label: !finished ? 'Try again' : (isLast ? 'Finish level' : 'Next'),
-                icon: !finished ? Icons.refresh_rounded : Icons.arrow_forward_rounded,
+                icon: !finished ? Icons.refresh_rounded : null,
                 color: !finished ? AppColors.orange : AppColors.green,
                 onPressed: () => Navigator.pop(context),
               ),
