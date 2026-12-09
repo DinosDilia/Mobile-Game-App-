@@ -30,7 +30,7 @@ class PlayerProgress {
         levelBestPoints = levelBestPoints ?? {},
         achievements = achievements ?? {},
         categoryCorrect = categoryCorrect ?? {},
-        ownedCars = ownedCars ?? {0},
+        ownedCars = ownedCars ?? {},
         ownedAvatars = ownedAvatars ?? {0, 1, 2, 3},
         carPaint = carPaint ?? {};
 
@@ -47,11 +47,18 @@ class PlayerProgress {
 
   /// Correct answers per category name (e.g. "quantity").
   final Map<String, int> categoryCorrect;
+  /// Car types owned. New players start with none and travel on foot.
   final Set<int> ownedCars;
+
+  bool get hasCar => ownedCars.isNotEmpty;
+
+  /// True when the player owns a car AND has chosen to drive it. The player can
+  /// also choose to walk (selectedCar = -1) even after buying cars.
+  bool get usesCar => ownedCars.contains(selectedCar);
 
   /// Characters the player owns. 0-3 are free; the rest are bought with coins.
   final Set<int> ownedAvatars;
-  /// Index into `carStyles` (the car type in use).
+  /// Index into `carStyles` (the car type in use), or -1 to travel on foot.
   int selectedCar;
 
   /// Paint colour (index into `carColors`) chosen for each car type. Painting is free.
@@ -136,7 +143,7 @@ class PlayerProgress {
           .map((k, v) => MapEntry('$k', (v as num).toInt())),
       ownedCars: oldColourSave
           ? {0}
-          : ((json['ownedCars'] as List?) ?? const [0]).map((e) => (e as num).toInt()).toSet(),
+          : ((json['ownedCars'] as List?) ?? const []).map((e) => (e as num).toInt()).toSet(),
       ownedAvatars: {
         0, 1, 2, 3,
         ...((json['ownedAvatars'] as List?) ?? const []).map((e) => (e as num).toInt()),

@@ -253,6 +253,34 @@ void main() {
         expect(c.options, contains(c.answer), reason: 'seed $seed');
       }
     });
+
+    test('all six kinds appear, and the answers are correct', () {
+      final prompts = <String>{};
+      for (var seed = 0; seed < 300; seed++) {
+        final c = QuickChallenge.generate(Random(seed));
+        final p = c.prompt;
+        if (p.contains('comes next')) {
+          prompts.add('pattern');
+        } else if (p.contains('+')) {
+          prompts.add('add');
+        } else if (p.contains('sides')) {
+          prompts.add('shape');
+        } else if (p.contains('−')) {
+          prompts.add('subtract');
+          final m = RegExp(r'(\d+) − (\d+)').firstMatch(p)!;
+          expect(c.answer, '${int.parse(m[1]!) - int.parse(m[2]!)}');
+        } else if (p.contains('can you see')) {
+          prompts.add('count');
+          expect(c.answer, '${c.visual.split(' ').length}');
+        } else if (p.contains('double')) {
+          prompts.add('double');
+          final n = int.parse(RegExp(r'double (\d+)').firstMatch(p)![1]!);
+          expect(c.answer, '${n * 2}');
+        }
+        expect(int.parse(c.answer), greaterThan(0));
+      }
+      expect(prompts, {'pattern', 'add', 'shape', 'subtract', 'count', 'double'});
+    });
   });
 
   group('ProgressService', () {
@@ -323,9 +351,23 @@ void main() {
       expect(again.map((a) => a.id), isNot(contains('first_trip')));
     });
 
+    test('cars: new players have no car, the first one has to be bought', () async {
+      final service = await ProgressService.load();
+      expect(service.progress.hasCar, isFalse);
+      expect(carStyles[0].cost, greaterThan(0), reason: 'even the starter car costs coins');
+      expect(service.buyOrSelectCar(0), isFalse);
+      expect(service.progress.hasCar, isFalse);
+
+      service.addCoins(carStyles[0].cost);
+      expect(service.buyOrSelectCar(0), isTrue);
+      expect(service.progress.hasCar, isTrue);
+      expect(service.progress.coins, 0);
+    });
+
     test('cars: types cost coins, can switch back, colours are always free', () async {
       final service = await ProgressService.load();
-      expect(carStyles[0].cost, 0);
+      service.addCoins(carStyles[0].cost);
+      expect(service.buyOrSelectCar(0), isTrue);
       expect(service.buyOrSelectCar(1), isFalse);
       expect(service.progress.selectedCar, 0);
 
@@ -347,6 +389,37 @@ void main() {
       service.buyOrSelectCar(1);
       service.setCarColor(999);
       expect(service.progress.carColor, 3, reason: 'invalid colour is ignored');
+    });
+
+    test('cars: owned cars keep the order they were bought in, even after saving', () async {
+      final service = await ProgressService.load();
+      service.addCoins(500);
+      for (final i in [2, 0, 3]) {
+        service.buyOrSelectCar(i);
+      }
+      expect(service.progress.ownedCars.toList(), [2, 0, 3]);
+      final again = PlayerProgress.decode(service.progress.encode());
+      expect(again.ownedCars.toList(), [2, 0, 3]);
+    });
+
+    test('cars: an owner can choose to walk, and pick a car again for free', () async {
+      final service = await ProgressService.load();
+      service.addCoins(carStyles[0].cost + 3);
+      service.buyOrSelectCar(0);
+      expect(service.progress.usesCar, isTrue);
+
+      service.walkOnFoot();
+      expect(service.progress.hasCar, isTrue, reason: 'the car is still owned');
+      expect(service.progress.usesCar, isFalse);
+      service.setCarColor(4);
+      expect(service.progress.carPaint, isEmpty, reason: 'no car in use, nothing to paint');
+
+      final again = PlayerProgress.decode(service.progress.encode());
+      expect(again.usesCar, isFalse, reason: 'walking choice is saved');
+
+      expect(service.buyOrSelectCar(0), isTrue);
+      expect(service.progress.usesCar, isTrue);
+      expect(service.progress.coins, 3, reason: 'driving again costs nothing');
     });
 
     test('cars: old colour saves are converted and the coins refunded', () {

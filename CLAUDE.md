@@ -25,7 +25,7 @@ Flutter Android game for **primary school children**. Educational, PISA-inspired
 - All screens above, working navigation, no decorative buttons.
 - 40 questions in `assets/data/questions.json` (exactly 10 per category).
 - Scoring: 100 points first try, 50 on second try, 0 if the solution is revealed, hint costs 20 (minimum 10). Stars: 3 for 80% or more, 2 for 50% or more, otherwise 1 (finishing always gives at least 1 star). Coins: 5 or 3 per correct answer, plus 10 bonus for 3 stars. Level N+1 unlocks when level N is completed.
-- Store (in Profile, tabs Cars and Characters): the only place to buy car types (hatch free, sport, van, jeep, pickup, rocket) and characters with coins. "My car" and "Pick your character" show only owned items. Each car has its own colour, changed for free in "My car".
+- Store (in Profile, tabs Cars and Characters): the only place to buy car types (hatch 20 coins, van, sport, pickup, jeep, rocket) and characters with coins. "My car" and "Pick your character" show only owned items. Each car has its own colour, changed for free in "My car". New players own NO car: the journey and home screen show the character walking on foot until the first car is bought. Owners can also pick "Walk" in My car (selectedCar = -1) to keep walking. Quick challenge has 6 easy kinds.
 - Sounds and music are generated WAV files in `assets/audio/`. Font Fredoka is bundled so it works offline.
 - Tests: `flutter test` runs 36 tests (question bank checks, answer checking, scoring, saving/reset, and a full level played with real taps). `test/flutter_test_config.dart` loads the real font so layout checks are realistic.
 

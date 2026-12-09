@@ -15,7 +15,7 @@ class KidLook {
   final Color shirt;
 
   /// 0 = short curly, 1 = pigtails, 2 = round glasses + short, 3 = cap,
-  /// 4 = spiky, 5 = bun + bow, 6 = tudung, 7 = songkok, 8 = astronaut, 9 = ranger hat.
+  /// 4 = short swept fringe, 5 = bun + bow, 6 = tudung + glasses, 7 = songkok + glasses, 8 = astronaut, 9 = ranger hat.
   final int hairStyle;
 }
 
@@ -25,10 +25,10 @@ const List<KidLook> kidLooks = [
   KidLook('Mia', Color(0xFFF1BE94), Color(0xFF5B3A22), Color(0xFFFFC21F), 1),
   KidLook('Kenji', Color(0xFFF7D1AE), Color(0xFFE5A63A), Color(0xFFFF5A5F), 2),
   KidLook('Priya', Color(0xFFC98A5B), Color(0xFF1E1A1A), Color(0xFF3CCB6B), 3),
-  KidLook('Danial', Color(0xFFD9A06B), Color(0xFF2B1B12), Color(0xFFFF8A3D), 4, 40),
+  KidLook('Daniel', Color(0xFFD9A06B), Color(0xFF2B1B12), Color(0xFFFF8A3D), 4, 40),
   KidLook('Sofea', Color(0xFFF1BE94), Color(0xFF3A2416), Color(0xFFB46BFF), 5, 60),
-  KidLook('Aisyah', Color(0xFFE8B68A), Color(0xFF3A2416), Color(0xFFFF7BAC), 6, 60),
-  KidLook('Hafiz', Color(0xFFD9A06B), Color(0xFF1E1A1A), Color(0xFF2FB5A8), 7, 80),
+  KidLook('Lia', Color(0xFFE8B68A), Color(0xFF3A2416), Color(0xFFFF7BAC), 6, 60),
+  KidLook('Abbas', Color(0xFFD9A06B), Color(0xFF1E1A1A), Color(0xFF2FB5A8), 7, 80),
   KidLook('Astro', Color(0xFFF1BE94), Color(0xFF5B3A22), Color(0xFFEDEFF5), 8, 120),
   KidLook('Ranger', Color(0xFFC98A5B), Color(0xFF1E1A1A), Color(0xFF6BBF4A), 9, 120),
 ];
@@ -148,20 +148,23 @@ class _KidPainter extends CustomPainter {
         canvas.drawRRect(brim, _fill(AppColors.purple));
         canvas.drawRRect(brim, _line);
         break;
-      case 4: // spiky
-        final spikes = Path()..moveTo(headCenter.dx - headR, headCenter.dy - headR * 0.1);
-        for (var i = 0; i < 5; i++) {
-          final x0 = headCenter.dx - headR + i * headR * 0.4;
-          spikes
-            ..lineTo(x0 + headR * 0.1, headCenter.dy - headR * 1.4)
-            ..lineTo(x0 + headR * 0.4, headCenter.dy - headR * 0.75);
-        }
-        spikes
-          ..lineTo(headCenter.dx + headR, headCenter.dy - headR * 0.1)
-          ..quadraticBezierTo(headCenter.dx, headCenter.dy - headR * 0.55, headCenter.dx - headR, headCenter.dy - headR * 0.1)
+      case 4: // short side-swept fringe (stays inside the picture)
+        final c = headCenter;
+        final r = headR;
+        final swept = Path()
+          ..addArc(Rect.fromCircle(center: c, radius: r * 1.1), math.pi * 1.06, math.pi * 0.88)
+          ..quadraticBezierTo(c.dx + r * 0.62, c.dy - r * 0.9, c.dx - r * 0.05, c.dy - r * 0.48)
+          ..quadraticBezierTo(c.dx - r * 0.55, c.dy - r * 0.2, c.dx - r * 1.03, c.dy - r * 0.3)
           ..close();
-        canvas.drawPath(spikes, hairPaint);
-        canvas.drawPath(spikes, _line);
+        canvas.drawPath(swept, hairPaint);
+        canvas.drawPath(swept, _line);
+        // a strand showing the sweep
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx + r * 0.1, c.dy - r * 1.05)
+            ..quadraticBezierTo(c.dx - r * 0.25, c.dy - r * 0.85, c.dx - r * 0.55, c.dy - r * 0.62),
+          _line..strokeWidth = 2,
+        );
         break;
       case 5: // bun and bow
         final bun = headCenter.translate(0, -headR * 1.15);
@@ -233,11 +236,13 @@ class _KidPainter extends CustomPainter {
       canvas.drawCircle(e.translate(-1.5, -3), headR * 0.05, _fill(Colors.white));
     }
 
-    // Glasses
-    if (look.hairStyle == 2) {
+    // Glasses. Kenji, Lia (tudung) and Abbas (songkok) wear them; theirs are a little
+    // smaller and the mouth sits lower, leaving a clear gap under the glasses.
+    final roomyGlasses = look.hairStyle == 2 || look.hairStyle == 6 || look.hairStyle == 7;
+    if (look.hairStyle == 2 || roomyGlasses) {
       for (final dx in [-1.0, 1.0]) {
         final e = Offset(headCenter.dx + dx * headR * 0.42, eyeY);
-        canvas.drawCircle(e, headR * 0.3, _line..strokeWidth = 2.5);
+        canvas.drawCircle(e, headR * (roomyGlasses ? 0.27 : 0.3), _line..strokeWidth = 2.5);
       }
       canvas.drawLine(
         Offset(headCenter.dx - headR * 0.12, eyeY),
@@ -247,16 +252,17 @@ class _KidPainter extends CustomPainter {
     }
 
     // Cheeks and smile
+    final drop = roomyGlasses ? headR * 0.14 : 0.0;
     for (final dx in [-1.0, 1.0]) {
       canvas.drawCircle(
-        Offset(headCenter.dx + dx * headR * 0.7, headCenter.dy + headR * 0.4),
+        Offset(headCenter.dx + dx * headR * 0.7, headCenter.dy + headR * 0.4 + drop),
         headR * 0.12,
         _fill(AppColors.pink.withValues(alpha: 0.45)),
       );
     }
     final smile = Path()
-      ..moveTo(headCenter.dx - headR * 0.3, headCenter.dy + headR * 0.38)
-      ..quadraticBezierTo(headCenter.dx, headCenter.dy + headR * 0.75, headCenter.dx + headR * 0.3, headCenter.dy + headR * 0.38);
+      ..moveTo(headCenter.dx - headR * 0.3, headCenter.dy + headR * 0.38 + drop)
+      ..quadraticBezierTo(headCenter.dx, headCenter.dy + headR * 0.75 + drop, headCenter.dx + headR * 0.3, headCenter.dy + headR * 0.38 + drop);
     canvas.drawPath(smile, _line..strokeWidth = 3);
   }
 

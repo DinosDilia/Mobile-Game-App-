@@ -114,7 +114,7 @@ class CarStyle {
 }
 
 const List<CarStyle> carStyles = [
-  CarStyle('Little Hatch', 0),
+  CarStyle('Little Hatch', 20),
   CarStyle('Zippy Sport', 60),
   CarStyle('Family Van', 50),
   CarStyle('Explorer Jeep', 80),

@@ -131,9 +131,15 @@ class ProgressService extends ChangeNotifier {
     return true;
   }
 
+  /// Chooses to travel on foot even though the player owns cars.
+  void walkOnFoot() {
+    progress.selectedCar = -1;
+    _changed();
+  }
+
   /// Paints the car currently in use. Free, and other cars keep their own colour.
   void setCarColor(int index) {
-    if (index < 0 || index >= carColors.length) return;
+    if (index < 0 || index >= carColors.length || !progress.usesCar) return;
     progress.carPaint[progress.selectedCar] = index;
     _changed();
   }

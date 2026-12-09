@@ -20,9 +20,12 @@ class HomeHero extends StatefulWidget {
   State<HomeHero> createState() => _HomeHeroState();
 }
 
-class _HomeHeroState extends State<HomeHero> with SingleTickerProviderStateMixin {
-  late final AnimationController _drive =
-      AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
+class _HomeHeroState extends State<HomeHero>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _drive = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 2),
+  )..repeat();
 
   @override
   void dispose() {
@@ -53,7 +56,8 @@ class _HomeHeroState extends State<HomeHero> with SingleTickerProviderStateMixin
               Positioned.fill(
                 child: AnimatedBuilder(
                   animation: _drive,
-                  builder: (context, _) => CustomPaint(painter: _ScenePainter(_drive.value)),
+                  builder: (context, _) =>
+                      CustomPaint(painter: _ScenePainter(_drive.value)),
                 ),
               ),
               for (final s in _symbols)
@@ -62,22 +66,52 @@ class _HomeHeroState extends State<HomeHero> with SingleTickerProviderStateMixin
                   top: h * s.$4,
                   child: _SymbolBubble(symbol: s.$1, color: s.$2)
                       .animate(onPlay: (c) => c.repeat(reverse: true))
-                      .moveY(begin: 0, end: -8, duration: s.$5.ms, curve: Curves.easeInOut),
+                      .moveY(
+                        begin: 0,
+                        end: -8,
+                        duration: s.$5.ms,
+                        curve: Curves.easeInOut,
+                      ),
                 ),
-              Positioned(
-                left: (w - 170) / 2,
-                bottom: 20,
-                child: AnimatedBuilder(
-                  animation: _drive,
-                  builder: (context, _) => CartoonCar(
-                    color: carColors[p.carColor % carColors.length].color,
-                    shape: p.selectedCar,
-                    width: 170,
-                    wheelTurn: _drive.value * 12.57,
-                    driver: CartoonKid(look: p.avatar, size: 46),
+              if (p.usesCar)
+                Positioned(
+                  left: (w - 170) / 2,
+                  bottom: 20,
+                  child:
+                      AnimatedBuilder(
+                            animation: _drive,
+                            builder: (context, _) => CartoonCar(
+                              color: carColors[p.carColor % carColors.length]
+                                  .color,
+                              shape: p.selectedCar,
+                              width: 170,
+                              wheelTurn: _drive.value * 12.57,
+                              driver: CartoonKid(look: p.avatar, size: 46),
+                            ),
+                          )
+                          .animate(onPlay: (c) => c.repeat(reverse: true))
+                          .moveY(begin: 0, end: -4, duration: 300.ms),
+                ),
+              // No car yet: the character walks along the road on foot
+              if (!p.usesCar)
+                Positioned(
+                  left: (w - 96) / 2,
+                  bottom: 18,
+                  child: AnimatedBuilder(
+                    animation: _drive,
+                    builder: (context, _) => Transform.translate(
+                      offset: Offset(
+                        0,
+                        -math.sin(_drive.value * 4 * math.pi).abs() * 4,
+                      ),
+                      child: CartoonKid(
+                        look: p.avatar,
+                        size: 96,
+                        walk: _drive.value * 4 * math.pi,
+                      ),
+                    ),
                   ),
-                ).animate(onPlay: (c) => c.repeat(reverse: true)).moveY(begin: 0, end: -4, duration: 300.ms),
-              ),
+                ),
             ],
           );
         },
@@ -102,7 +136,10 @@ class _SymbolBubble extends StatelessWidget {
         shape: BoxShape.circle,
         border: Border.all(color: AppColors.ink, width: 2.5),
       ),
-      child: Text(symbol, style: AppText.heading(Colors.white).copyWith(fontSize: 24, height: 1)),
+      child: Text(
+        symbol,
+        style: AppText.heading(Colors.white).copyWith(fontSize: 24, height: 1),
+      ),
     );
   }
 }
@@ -132,13 +169,26 @@ class _ScenePainter extends CustomPainter {
     ];
     for (final b in birds) {
       final flap = math.sin((t + b.$4) * 2 * math.pi * 3); // 3 flaps per cycle
-      final c = Offset(w * b.$1 + math.sin((t + b.$4) * 2 * math.pi) * 6, h * b.$2 + math.cos((t + b.$4) * 2 * math.pi) * 3);
+      final c = Offset(
+        w * b.$1 + math.sin((t + b.$4) * 2 * math.pi) * 6,
+        h * b.$2 + math.cos((t + b.$4) * 2 * math.pi) * 3,
+      );
       final span = 16 * b.$3;
       final lift = (3 + 6 * flap) * b.$3;
       final bird = Path()
         ..moveTo(c.dx - span, c.dy - lift)
-        ..quadraticBezierTo(c.dx - span * 0.4, c.dy - lift * 0.2 + 2 * b.$3, c.dx, c.dy)
-        ..quadraticBezierTo(c.dx + span * 0.4, c.dy - lift * 0.2 + 2 * b.$3, c.dx + span, c.dy - lift);
+        ..quadraticBezierTo(
+          c.dx - span * 0.4,
+          c.dy - lift * 0.2 + 2 * b.$3,
+          c.dx,
+          c.dy,
+        )
+        ..quadraticBezierTo(
+          c.dx + span * 0.4,
+          c.dy - lift * 0.2 + 2 * b.$3,
+          c.dx + span,
+          c.dy - lift,
+        );
       canvas.drawPath(
         bird,
         Paint()

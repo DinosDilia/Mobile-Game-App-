@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mathquest/data/achievements_data.dart';
 import 'package:mathquest/data/locations_data.dart';
+import 'package:mathquest/widgets/cartoon_car.dart';
 import 'package:mathquest/widgets/cartoon_character.dart';
 import 'package:mathquest/data/question_repository.dart';
 import 'package:mathquest/game_logic/answer_checker.dart';
@@ -28,10 +29,15 @@ Future<void> step(WidgetTester tester, [int milliseconds = 600]) async {
   await tester.pump(Duration(milliseconds: milliseconds));
 }
 
-Future<ProgressService> pumpApp(WidgetTester tester, {Widget? home, bool profile = true}) async {
+Future<ProgressService> pumpApp(WidgetTester tester, {Widget? home, bool profile = true, bool withCar = false}) async {
   SharedPreferences.setMockInitialValues({});
   final service = await ProgressService.load();
   if (profile) service.createProfile('Tester', 0);
+  if (withCar) {
+    // New players walk. Buying the first car switches the journey to driving.
+    service.addCoins(100);
+    service.buyOrSelectCar(0);
+  }
   await tester.binding.setSurfaceSize(const Size(411, 860));
   await tester.pumpWidget(MathQuestApp(service: service, questions: repo, home: home));
   await step(tester, 500);
@@ -132,8 +138,12 @@ void main() {
     expect(service.progress.ownedCars, contains(1));
     expect(find.byKey(const Key('mycar_1')), findsOneWidget);
 
+    await tester.scrollUntilVisible(find.byKey(const Key('store_tab_characters')), 300,
+        scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const Key('store_tab_characters')));
     await step(tester, 300);
+    await tester.scrollUntilVisible(find.byKey(const Key('store_avatar_4')), 300,
+        scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const Key('store_avatar_4')));
     await step(tester, 300);
     expect(service.progress.ownedAvatars, contains(4));
@@ -195,6 +205,7 @@ void main() {
     final service = await pumpApp(
       tester,
       home: JourneyScreen(from: locationById(1), to: locationById(2)),
+      withCar: true,
     );
     final before = service.progress.coins;
 
@@ -232,10 +243,103 @@ void main() {
     expect(service.progress.coins, before + 5 * 2, reason: 'each collected coin is worth 2');
   });
 
+  testWidgets('journey on foot: no car is drawn, coins are collected, then the character walks on', (tester) async {
+    final service = await pumpApp(
+      tester,
+      home: JourneyScreen(from: locationById(1), to: locationById(2)),
+    );
+    expect(service.progress.hasCar, isFalse);
+    final before = service.progress.coins;
+
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(CartoonCar), findsNothing, reason: 'players without a car walk');
+    expect(find.byType(CartoonKid), findsOneWidget);
+
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.byKey(Key('coin_$i')));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    for (var i = 0; i < 500 && find.text('Start Level 2').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Start Level 2'), findsOneWidget);
+    expect(service.progress.coins, before + 5 * 2);
+    await step(tester, 1000);
+  });
+
+  testWidgets('profile: the character row swipes sideways to reach every owned character', (tester) async {
+    final service = await pumpApp(tester);
+    service.addCoins(1000);
+    for (var i = 4; i < 10; i++) {
+      service.buyAvatar(i);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MathQuestApp(service: service, questions: repo, home: const ProfileScreen()));
+    await step(tester, 500);
+
+    // 10 characters cannot fit on a 411 px screen: the last one starts off-screen.
+    final lastX = tester.getCenter(find.byKey(const Key('avatar_9'))).dx;
+    expect(lastX, greaterThan(411));
+
+    await tester.drag(find.byKey(const Key('avatar_1')), const Offset(-900, 0));
+    await step(tester, 500);
+    expect(tester.getCenter(find.byKey(const Key('avatar_9'))).dx, lessThan(411));
+
+    await tester.tap(find.byKey(const Key('avatar_9')));
+    await step(tester, 300);
+    await tester.tap(find.text('Save'));
+    await step(tester, 500);
+    expect(service.progress.avatar, 9);
+    await step(tester, 2000);
+  });
+
+  testWidgets('my car: choosing Walk switches the home screen and journey to the walking character', (tester) async {
+    final service = await pumpApp(tester, home: const ProfileScreen(), withCar: true);
+    await tester.scrollUntilVisible(find.byKey(const Key('mywalk')), 300,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.byKey(const Key('colour_0')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('mywalk')));
+    await step(tester, 300);
+    expect(service.progress.usesCar, isFalse);
+    expect(find.byKey(const Key('colour_0')), findsNothing, reason: 'no car, no paint colours');
+
+    await tester.tap(find.byKey(const Key('mycar_0')));
+    await step(tester, 300);
+    expect(service.progress.usesCar, isTrue);
+    expect(find.byKey(const Key('colour_0')), findsOneWidget);
+
+    // Walking again, then open the journey: no car is drawn.
+    await tester.tap(find.byKey(const Key('mywalk')));
+    await step(tester, 300);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MathQuestApp(
+      service: service,
+      questions: repo,
+      home: JourneyScreen(from: locationById(1), to: locationById(2)),
+    ));
+    await step(tester, 1500);
+    expect(find.byType(CartoonCar), findsNothing);
+    await tester.tap(find.text('Skip'));
+    await step(tester, 1000);
+  });
+
+  testWidgets('home: a player without a car sees the character walking, with a car sees the car', (tester) async {
+    final service = await pumpApp(tester, home: const HomeScreen());
+    expect(find.byType(CartoonCar), findsNothing);
+    service.addCoins(50);
+    service.buyOrSelectCar(0);
+    await step(tester, 300);
+    expect(find.byType(CartoonCar), findsOneWidget);
+  });
+
   testWidgets('journey: skipping gives 1 coin for each coin left behind', (tester) async {
     final service = await pumpApp(
       tester,
       home: JourneyScreen(from: locationById(1), to: locationById(2)),
+      withCar: true,
     );
     final before = service.progress.coins;
     await step(tester, 300);
@@ -249,6 +353,7 @@ void main() {
     final service = await pumpApp(
       tester,
       home: JourneyScreen(from: locationById(1), to: locationById(2)),
+      withCar: true,
     );
     await step(tester, 300);
     await tester.tap(find.text('Skip'));

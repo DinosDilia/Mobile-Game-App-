@@ -17,12 +17,16 @@ import 'level_intro.dart';
 
 /// The between-level activity.
 ///
+/// With a car:
 /// 1. The car drives in and parks, and the driver hops out.
 /// 2. The child taps coins. The character walks to each one (in the order tapped)
 ///    and jumps so their head bumps the coin.
 /// 3. After the last coin the character walks back, hops into the car and the car
 ///    drives to the end of the road.
 /// 4. The destination unlocks and an optional quick challenge is offered.
+///
+/// Before the player has bought a car, the character simply walks in, collects
+/// the tapped coins, and walks on to the destination.
 class JourneyScreen extends StatefulWidget {
   const JourneyScreen({super.key, required this.from, required this.to});
 
@@ -33,9 +37,22 @@ class JourneyScreen extends StatefulWidget {
   State<JourneyScreen> createState() => _JourneyScreenState();
 }
 
-enum _Phase { driveIn, exiting, collecting, returning, boarding, driveOut, arrived }
+enum _Phase {
+  // With a car
+  driveIn,
+  exiting,
+  collecting,
+  returning,
+  boarding,
+  driveOut,
+  arrived,
+  // On foot (no car bought yet): the character just walks
+  walkIn,
+  walkOut,
+}
 
-class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProviderStateMixin {
+class _JourneyScreenState extends State<JourneyScreen>
+    with SingleTickerProviderStateMixin {
   // Scene layout (logical pixels, measured from the bottom of the scene).
   static const _carW = 110.0;
   static const _kidSize = 56.0;
@@ -51,13 +68,18 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
   static const _coinValue = 2;
 
   static const _parkX = 0.0;
-  static const _doorX = _parkX + _carW + 22; // where the kid stands next to the car
+  static const _doorX =
+      _parkX + _carW + 22; // where the kid stands next to the car
   static const _walkSpeed = 170.0; // pixels per second
   static const _jumpSeconds = 0.6;
 
   late final Ticker _ticker;
   Duration _last = Duration.zero;
   double _width = 360;
+
+  /// Players who have not bought a car yet travel on foot.
+  late bool _hasCar;
+  bool _modeChosen = false;
 
   _Phase _phase = _Phase.driveIn;
   double _phaseTime = 0;
@@ -88,7 +110,13 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
     switch (_phase) {
       case _Phase.driveIn:
       case _Phase.exiting:
+      case _Phase.walkIn:
         return 0;
+      case _Phase.walkOut:
+        return 0.7 +
+            0.3 *
+                ((_kidX - _width * 0.16) / (_width + _kidSize - _width * 0.16))
+                    .clamp(0.0, 1.0);
       case _Phase.collecting:
         return 0.7 * _collected.length / _coinFractions.length;
       case _Phase.returning:
@@ -110,6 +138,19 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick)..start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_modeChosen) return;
+    _modeChosen = true;
+    _hasCar = AppScope.of(context).progress.usesCar;
+    if (!_hasCar) {
+      _phase = _Phase.walkIn;
+      _kidX = -_kidSize;
+      _kidOpacity = 1;
+    }
   }
 
   @override
@@ -174,6 +215,21 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
         final u = (_phaseTime / seconds).clamp(0.0, 1.0);
         _moveCar(_parkX + (_width + 30 - _parkX) * Curves.easeIn.transform(u));
         if (u >= 1) _arrive();
+      case _Phase.walkIn:
+        // The character walks in from the left edge to the starting spot.
+        _walking = true;
+        final startX = _width * 0.16;
+        final before = _kidX;
+        _walkToward(startX, 150, dt);
+        _scroll += _kidX - before;
+        if ((_kidX - startX).abs() < 1) _setPhase(_Phase.collecting);
+      case _Phase.walkOut:
+        // After the last coin the character walks off to the next stop.
+        _walking = true;
+        final before = _kidX;
+        _walkToward(_width + _kidSize, 190, dt);
+        _scroll += _kidX - before;
+        if (_kidX >= _width + _kidSize - 1) _arrive();
       case _Phase.arrived:
         break;
     }
@@ -214,7 +270,9 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
       }
       return;
     }
-    if (_collected.length == _coinFractions.length) _setPhase(_Phase.returning);
+    if (_collected.length == _coinFractions.length) {
+      _setPhase(_hasCar ? _Phase.returning : _Phase.walkOut);
+    }
   }
 
   void _collect(int i) {
@@ -225,7 +283,12 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
 
   void _onCoinTap(int i) {
     if (_collected.contains(i) || _queued.contains(i)) return;
-    if (_phase.index > _Phase.collecting.index) return;
+    final canQueue =
+        _phase == _Phase.driveIn ||
+        _phase == _Phase.exiting ||
+        _phase == _Phase.collecting ||
+        _phase == _Phase.walkIn;
+    if (!canQueue) return;
     AudioService.instance.play(Sfx.tap);
     _queued.add(i);
     _queue.add(i);
@@ -255,7 +318,8 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => _QuickChallengeSheet(challenge: QuickChallenge.generate()),
+      builder: (_) =>
+          _QuickChallengeSheet(challenge: QuickChallenge.generate()),
     );
     if (won == true && mounted) {
       final service = AppScope.of(context).service;
@@ -278,7 +342,9 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
           duration: const Duration(seconds: 3),
           content: Text(
             'Successfully gained extra $gained coins! 🪙',
-            style: AppText.body(Colors.white).copyWith(fontWeight: FontWeight.w700),
+            style: AppText.body(
+              Colors.white,
+            ).copyWith(fontWeight: FontWeight.w700),
             textAlign: TextAlign.center,
           ),
         ),
@@ -290,11 +356,13 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
       case _Phase.driveIn:
       case _Phase.exiting:
       case _Phase.collecting:
+      case _Phase.walkIn:
         return 'Tap the coins! 🪙';
       case _Phase.returning:
       case _Phase.boarding:
         return 'All done! Back to the car...';
       case _Phase.driveOut:
+      case _Phase.walkOut:
         return 'Off we go!';
       case _Phase.arrived:
         return '';
@@ -305,7 +373,8 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
   Widget build(BuildContext context) {
     final progress = AppScope.of(context).progress;
     final carColor = carColors[progress.carColor % carColors.length].color;
-    final driverInCar = _phase == _Phase.driveIn || _phase == _Phase.driveOut || _arrived;
+    final driverInCar =
+        _phase == _Phase.driveIn || _phase == _Phase.driveOut || _arrived;
 
     return Scaffold(
       body: SkyBackground(
@@ -320,7 +389,9 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
                   children: [
                     Expanded(
                       child: Text(
-                        _arrived ? 'You made it!' : 'Travelling to ${widget.to.name}...',
+                        _arrived
+                            ? 'You made it!'
+                            : 'Travelling to ${widget.to.name}...',
                         style: AppText.heading(),
                       ),
                     ),
@@ -348,7 +419,9 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
                           right: 0,
                           bottom: 0,
                           height: 120,
-                          child: CustomPaint(painter: _RoadPainter(_scroll / 400)),
+                          child: CustomPaint(
+                            painter: _RoadPainter(_scroll / 400),
+                          ),
                         ),
                         // Route map in the sky: from where, to where
                         Positioned(
@@ -377,28 +450,45 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
                             Positioned(
                               left: _coinX(i) - 20,
                               bottom: _coinBottoms[i] + 40,
-                              child: Text('+$_coinValue', style: AppText.heading(AppColors.orange))
-                                  .animate()
-                                  .moveY(begin: 0, end: -34, duration: 700.ms)
-                                  .fadeOut(delay: 350.ms, duration: 350.ms),
+                              child:
+                                  Text(
+                                        '+$_coinValue',
+                                        style: AppText.heading(
+                                          AppColors.orange,
+                                        ),
+                                      )
+                                      .animate()
+                                      .moveY(
+                                        begin: 0,
+                                        end: -34,
+                                        duration: 700.ms,
+                                      )
+                                      .fadeOut(delay: 350.ms, duration: 350.ms),
                             ),
-                        // Car (the driver is only inside while it is driving)
-                        Positioned(
-                          left: _carX,
-                          bottom: 36,
-                          child: CartoonCar(
-                            color: carColor,
-                            shape: progress.selectedCar,
-                            width: _carW,
-                            wheelTurn: _wheel,
-                            driver: driverInCar ? CartoonKid(look: progress.avatar, size: 36) : null,
+                        // Car (the driver is only inside while it is driving).
+                        // Players without a car walk instead, so no car is drawn.
+                        if (_hasCar)
+                          Positioned(
+                            left: _carX,
+                            bottom: 36,
+                            child: CartoonCar(
+                              color: carColor,
+                              shape: progress.selectedCar,
+                              width: _carW,
+                              wheelTurn: _wheel,
+                              driver: driverInCar
+                                  ? CartoonKid(look: progress.avatar, size: 36)
+                                  : null,
+                            ),
                           ),
-                        ),
                         // The character, walking and jumping for coins
                         if (_kidOpacity > 0 && !_arrived)
                           Positioned(
                             left: _kidX - _kidSize / 2,
-                            bottom: _kidFeet + _kidLift + (_walking ? math.sin(_walk).abs() * 4 : 0),
+                            bottom:
+                                _kidFeet +
+                                _kidLift +
+                                (_walking ? math.sin(_walk).abs() * 4 : 0),
                             child: Opacity(
                               opacity: _kidOpacity.clamp(0.0, 1.0),
                               child: CartoonKid(
@@ -414,21 +504,42 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
                             left: 0,
                             right: 0,
                             child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(22),
-                                  border: Border.all(color: AppColors.ink, width: 3),
-                                  boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 3))],
-                                ),
-                                child: Text(_hint, style: AppText.heading()),
-                              ).animate(onPlay: (c) => c.repeat(reverse: true)).scale(
-                                    begin: const Offset(1, 1),
-                                    end: const Offset(1.05, 1.05),
-                                    duration: 800.ms,
-                                    curve: Curves.easeInOut,
-                                  ),
+                              child:
+                                  Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            22,
+                                          ),
+                                          border: Border.all(
+                                            color: AppColors.ink,
+                                            width: 3,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: AppColors.ink,
+                                              offset: Offset(0, 3),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Text(
+                                          _hint,
+                                          style: AppText.heading(),
+                                        ),
+                                      )
+                                      .animate(
+                                        onPlay: (c) => c.repeat(reverse: true),
+                                      )
+                                      .scale(
+                                        begin: const Offset(1, 1),
+                                        end: const Offset(1.05, 1.05),
+                                        duration: 800.ms,
+                                        curve: Curves.easeInOut,
+                                      ),
                             ),
                           ),
                       ],
@@ -445,61 +556,79 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
   }
 
   Widget _skipBar() => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: CartoonButton(
-          label: 'Skip',
-          icon: Icons.fast_forward_rounded,
-          color: Colors.white,
-          textColor: AppColors.ink,
-          compact: true,
-          onPressed: _skip,
-        ),
-      );
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+    child: CartoonButton(
+      label: 'Skip',
+      icon: Icons.fast_forward_rounded,
+      color: Colors.white,
+      textColor: AppColors.ink,
+      compact: true,
+      onPressed: _skip,
+    ),
+  );
 
   Widget _arrivalCard() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-      child: CartoonCard(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('🔓 New destination unlocked!', style: AppText.small().copyWith(fontWeight: FontWeight.w700)),
-            Text('${widget.to.emoji} ${widget.to.name}', style: AppText.title().copyWith(fontSize: 28)),
-            const SizedBox(height: 4),
-            Text('Coins collected on the road: 🪙 $_coinsEarned', style: AppText.body()),
-            const SizedBox(height: 12),
-            CartoonButton(
-              label: 'Start Level ${widget.to.id}',
-              icon: Icons.play_arrow_rounded,
-              color: AppColors.green,
-              onPressed: () => openLevel(context, widget.to, replace: true),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: CartoonButton(
-                    label: _challengeWon ? 'Done! ✓' : 'Quick challenge +5🪙',
-                    color: AppColors.purple,
-                    compact: true,
-                    onPressed: _challengeWon ? null : _quickChallenge,
-                  ),
+      child:
+          CartoonCard(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '🔓 New destination unlocked!',
+                      style: AppText.small().copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${widget.to.emoji} ${widget.to.name}',
+                      style: AppText.title().copyWith(fontSize: 28),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Coins collected on the road: 🪙 $_coinsEarned',
+                      style: AppText.body(),
+                    ),
+                    const SizedBox(height: 12),
+                    CartoonButton(
+                      label: 'Start Level ${widget.to.id}',
+                      icon: Icons.play_arrow_rounded,
+                      color: AppColors.green,
+                      onPressed: () =>
+                          openLevel(context, widget.to, replace: true),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: CartoonButton(
+                            label: _challengeWon
+                                ? 'Done! ✓'
+                                : 'Quick challenge +5🪙',
+                            color: AppColors.purple,
+                            compact: true,
+                            onPressed: _challengeWon ? null : _quickChallenge,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: CartoonButton(
+                            label: 'Back',
+                            color: AppColors.blue,
+                            compact: true,
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: CartoonButton(
-                    label: 'Back',
-                    color: AppColors.blue,
-                    compact: true,
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ).animate().slideY(begin: 0.4, duration: 400.ms, curve: Curves.easeOutBack).fadeIn(),
+              )
+              .animate()
+              .slideY(begin: 0.4, duration: 400.ms, curve: Curves.easeOutBack)
+              .fadeIn(),
     );
   }
 }
@@ -533,7 +662,10 @@ class _RouteMap extends StatelessWidget {
             decoration: BoxDecoration(
               color: Colors.white,
               shape: BoxShape.circle,
-              border: Border.all(color: reached ? AppColors.green : AppColors.ink, width: reached ? 5 : 3),
+              border: Border.all(
+                color: reached ? AppColors.green : AppColors.ink,
+                width: reached ? 5 : 3,
+              ),
             ),
             child: Text(place.emoji, style: const TextStyle(fontSize: 30)),
           ),
@@ -574,10 +706,16 @@ class _RouteMap extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               Positioned.fill(
-                child: CustomPaint(painter: _RouteLinePainter(start, end, lineY, progress)),
+                child: CustomPaint(
+                  painter: _RouteLinePainter(start, end, lineY, progress),
+                ),
               ),
               Positioned(left: 0, top: _top, child: _stop(from, reached: true)),
-              Positioned(right: 0, top: _top, child: _stop(to, reached: progress >= 1)),
+              Positioned(
+                right: 0,
+                top: _top,
+                child: _stop(to, reached: progress >= 1),
+              ),
               // "Next stop" label above the destination
               Positioned(
                 right: 0,
@@ -585,13 +723,21 @@ class _RouteMap extends StatelessWidget {
                 width: 132,
                 child: Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.orange,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: AppColors.ink, width: 2.5),
                     ),
-                    child: Text('Next stop', style: AppText.small(Colors.white).copyWith(fontWeight: FontWeight.w700)),
+                    child: Text(
+                      'Next stop',
+                      style: AppText.small(
+                        Colors.white,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ),
@@ -629,7 +775,8 @@ class _RouteLinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RouteLinePainter old) => old.progress != progress || old.end != end;
+  bool shouldRepaint(covariant _RouteLinePainter old) =>
+      old.progress != progress || old.end != end;
 }
 
 class _CoinButton extends StatelessWidget {
@@ -644,22 +791,34 @@ class _CoinButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: Container(
-        width: 52,
-        height: 52,
-        alignment: Alignment.center,
-        child: Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: AppColors.yellow,
-            shape: BoxShape.circle,
-            border: Border.all(color: queued ? AppColors.green : AppColors.ink, width: queued ? 5 : 3),
-          ),
-          child: Text('RM', style: AppText.small().copyWith(fontWeight: FontWeight.w700, fontSize: 12)),
-        ),
-      ).animate(onPlay: (c) => c.repeat(reverse: true)).moveY(begin: 0, end: -8, duration: 600.ms),
+      child:
+          Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.yellow,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: queued ? AppColors.green : AppColors.ink,
+                      width: queued ? 5 : 3,
+                    ),
+                  ),
+                  child: Text(
+                    'RM',
+                    style: AppText.small().copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              )
+              .animate(onPlay: (c) => c.repeat(reverse: true))
+              .moveY(begin: 0, end: -8, duration: 600.ms),
     );
   }
 }
@@ -689,10 +848,18 @@ class _QuickChallengeSheetState extends State<_QuickChallengeSheet> {
             children: [
               Text('⚡ Quick challenge', style: AppText.heading()),
               const SizedBox(height: 10),
-              Text(c.prompt, style: AppText.question(), textAlign: TextAlign.center),
+              Text(
+                c.prompt,
+                style: AppText.question(),
+                textAlign: TextAlign.center,
+              ),
               if (c.visual.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text(c.visual, style: AppText.title(), textAlign: TextAlign.center),
+                Text(
+                  c.visual,
+                  style: AppText.title(),
+                  textAlign: TextAlign.center,
+                ),
               ],
               const SizedBox(height: 16),
               Row(
@@ -718,10 +885,17 @@ class _QuickChallengeSheetState extends State<_QuickChallengeSheet> {
                           height: 70,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: _wrong.contains(option) ? Colors.grey.shade300 : Colors.white,
+                            color: _wrong.contains(option)
+                                ? Colors.grey.shade300
+                                : Colors.white,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: AppColors.ink, width: 3),
-                            boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 4))],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: AppColors.ink,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
                           ),
                           child: Text(option, style: AppText.title()),
                         ),
@@ -759,7 +933,12 @@ class _HillsPainter extends CustomPainter {
     final path = Path()..moveTo(0, size.height);
     const step = 220.0;
     for (var x = 0.0; x < size.width; x += step) {
-      path.quadraticBezierTo(x + step / 2, size.height * 0.1, x + step, size.height);
+      path.quadraticBezierTo(
+        x + step / 2,
+        size.height * 0.1,
+        x + step,
+        size.height,
+      );
     }
     path.close();
     canvas.drawPath(path, paint);
@@ -793,10 +972,15 @@ class _RoadPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     final offset = -(progress * 400) % 70;
     for (var x = offset; x < size.width; x += 70) {
-      canvas.drawLine(Offset(x, size.height * 0.62), Offset(x + 36, size.height * 0.62), dash);
+      canvas.drawLine(
+        Offset(x, size.height * 0.62),
+        Offset(x + 36, size.height * 0.62),
+        dash,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _RoadPainter oldDelegate) => oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _RoadPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

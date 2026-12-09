@@ -34,11 +34,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _name = TextEditingController(text: p.profileCreated ? p.nickname : '');
     _avatar = p.avatar;
     _loaded = true;
+    // Start with the chosen character in view (the row scrolls sideways).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_avatarScroll.hasClients) return;
+      final owned = [
+        for (var i = 0; i < kidLooks.length; i++)
+          if (p.ownedAvatars.contains(i)) i,
+      ];
+      final position = owned.indexOf(_avatar).clamp(0, owned.length);
+      _avatarScroll.jumpTo(
+        (position * (_avatarTileWidth + 8.0) - 60).clamp(
+          0.0,
+          _avatarScroll.position.maxScrollExtent,
+        ),
+      );
+    });
   }
+
+  static const _avatarTileWidth = 76.0;
+  final ScrollController _avatarScroll = ScrollController();
 
   @override
   void dispose() {
     _name.dispose();
+    _avatarScroll.dispose();
     super.dispose();
   }
 
@@ -131,18 +150,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Text('Pick your character', style: AppText.heading()),
                       if (!widget.firstRun)
                         Text(
-                          'Buy more in the Store below!',
+                          p.ownedAvatars.length > 3
+                              ? 'Swipe to choose. Buy more in the Store below!'
+                              : 'Buy more in the Store below!',
                           style: AppText.small(Colors.black54),
+                          textAlign: TextAlign.center,
                         ),
                       const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          for (var i = 0; i < kidLooks.length; i++)
-                            if (p.ownedAvatars.contains(i)) _avatarTile(i),
-                        ],
+                      // One row that swipes sideways, so the characters never stack up.
+                      LayoutBuilder(
+                        builder: (context, box) => SingleChildScrollView(
+                          controller: _avatarScroll,
+                          scrollDirection: Axis.horizontal,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minWidth: box.maxWidth),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                for (var i = 0; i < kidLooks.length; i++)
+                                  if (p.ownedAvatars.contains(i))
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: _avatarTile(i),
+                                    ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -214,32 +250,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         Text('My car', style: AppText.heading()),
                         const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            for (var i = 0; i < carStyles.length; i++)
-                              if (p.ownedCars.contains(i)) _MyCarTile(index: i),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Colour',
-                          style: AppText.body().copyWith(
-                            fontWeight: FontWeight.w700,
+                        if (!p.hasCar)
+                          Text(
+                            'You travel on foot for now. Collect coins on your journeys, then buy your first car in the Store below!',
+                            style: AppText.body(),
+                            textAlign: TextAlign.center,
+                          )
+                        else ...[
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              // Walk first, then cars in the order they were bought
+                              // (newest on the right).
+                              const _WalkTile(),
+                              for (final i in p.ownedCars) _MyCarTile(index: i),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            for (var i = 0; i < carColors.length; i++)
-                              _ColourDot(index: i),
+                          if (p.usesCar) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              'Colour',
+                              style: AppText.body().copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                for (var i = 0; i < carColors.length; i++)
+                                  _ColourDot(index: i),
+                              ],
+                            ),
+                          ] else ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              'You are travelling on foot. Pick a car to drive again!',
+                              style: AppText.small(Colors.black54),
+                              textAlign: TextAlign.center,
+                            ),
                           ],
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -279,6 +334,50 @@ class _StatRow extends StatelessWidget {
 }
 
 /// Owned cars only: tap to drive it on the journey.
+/// "No car": the character walks on the journeys, even if cars are owned.
+class _WalkTile extends StatelessWidget {
+  const _WalkTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = AppScope.of(context);
+    final selected = !scope.progress.usesCar;
+    return GestureDetector(
+      key: const Key('mywalk'),
+      onTap: () {
+        scope.service.walkOnFoot();
+        AudioService.instance.play(Sfx.tap);
+      },
+      child: Container(
+        width: 96,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.yellow : const Color(0xFFFFF8E8),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: AppColors.ink,
+            width: selected ? kOutline : 2,
+          ),
+        ),
+        child: Column(
+          children: [
+            SizedBox(
+              height: 43,
+              child: CartoonKid(look: scope.progress.avatar, size: 52, walk: 0),
+            ),
+            const SizedBox(height: 2),
+            Text('Walk', style: AppText.small(), textAlign: TextAlign.center),
+            Text(
+              selected ? 'In use' : 'Use',
+              style: AppText.small().copyWith(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MyCarTile extends StatelessWidget {
   const _MyCarTile({required this.index});
   final int index;
@@ -309,8 +408,7 @@ class _MyCarTile extends StatelessWidget {
         child: Column(
           children: [
             CartoonCar(
-              color:
-                  carColors[scope.progress.paintOf(index)].color,
+              color: carColors[scope.progress.paintOf(index)].color,
               shape: index,
               width: 70,
             ),
@@ -465,24 +563,22 @@ class _StoreCardState extends State<_StoreCard> {
             children: _showCars
                 ? [
                     for (var i = 0; i < carStyles.length; i++)
-                      if (carStyles[i].cost > 0)
-                        _StoreItem(
-                          key: Key('store_car_$i'),
-                          owned: p.ownedCars.contains(i),
-                          cost: carStyles[i].cost,
-                          label: carStyles[i].name,
-                          picture: CartoonCar(
-                            color:
-                                carColors[p.paintOf(i)].color,
-                            shape: i,
-                            width: 70,
-                          ),
-                          onBuy: () =>
-                              _buy(carStyles[i].name, carStyles[i].cost, () {
-                                if (p.ownedCars.contains(i)) return true;
-                                return scope.service.buyOrSelectCar(i);
-                              }),
+                      _StoreItem(
+                        key: Key('store_car_$i'),
+                        owned: p.ownedCars.contains(i),
+                        cost: carStyles[i].cost,
+                        label: carStyles[i].name,
+                        picture: CartoonCar(
+                          color: carColors[p.paintOf(i)].color,
+                          shape: i,
+                          width: 70,
                         ),
+                        onBuy: () =>
+                            _buy(carStyles[i].name, carStyles[i].cost, () {
+                              if (p.ownedCars.contains(i)) return true;
+                              return scope.service.buyOrSelectCar(i);
+                            }),
+                      ),
                   ]
                 : [
                     for (var i = 0; i < kidLooks.length; i++)
