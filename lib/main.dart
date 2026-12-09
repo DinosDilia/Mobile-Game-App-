@@ -20,6 +20,7 @@ Future<void> main() async {
   final questions = await QuestionRepository.load();
   AudioService.instance.soundOn = progress.progress.soundOn;
   AudioService.instance.musicOn = progress.progress.musicOn;
+  await AudioService.instance.init(); // preload sounds so the first tap is instant
 
   runApp(MathQuestApp(service: progress, questions: questions));
 }
