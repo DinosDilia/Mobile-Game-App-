@@ -6,6 +6,7 @@ import '../services/app_scope.dart';
 import '../services/audio_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/cartoon_character.dart';
+import '../widgets/home_hero.dart';
 import '../widgets/cartoon_ui.dart';
 import 'achievements_screen.dart';
 import 'level_intro.dart';
@@ -56,25 +57,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ).animate().slideY(begin: -0.3, duration: 450.ms, curve: Curves.easeOutBack).fadeIn(),
                 const SizedBox(height: 8),
-                SizedBox(
-                  height: 170,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const CartoonKid(look: 1, size: 110)
-                          .animate(onPlay: (c) => c.repeat(reverse: true))
-                          .moveY(begin: 0, end: -8, duration: 900.ms),
-                      CartoonKid(look: progress.avatar, size: 150)
-                          .animate(onPlay: (c) => c.repeat(reverse: true))
-                          .moveY(begin: 0, end: -10, duration: 1100.ms),
-                      const CartoonKid(look: 2, size: 110)
-                          .animate(onPlay: (c) => c.repeat(reverse: true))
-                          .moveY(begin: 0, end: -8, duration: 1000.ms),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
+                SizedBox(height: (MediaQuery.of(context).size.height * 0.04).clamp(0.0, 32.0)),
+                HomeHero(progress: progress),
+                // Pushes the buttons lower on taller screens (never less than 12).
+                SizedBox(height: (MediaQuery.of(context).size.height * 0.06).clamp(12.0, 56.0)),
                 if (hasProgress) ...[
                   CartoonButton(
                     label: 'Continue · ${continueLevel.name}',
@@ -104,7 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => _push(const WorldMapScreen()),
                   ),
                 ],
-                const SizedBox(height: 22),
+                SizedBox(height: (MediaQuery.of(context).size.height * 0.05).clamp(22.0, 54.0)),
                 Row(
                   children: [
                     Expanded(
