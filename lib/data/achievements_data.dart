@@ -105,19 +105,37 @@ final List<Achievement> allAchievements = [
   ),
 ];
 
-/// Cars that can be bought with coins. They are cosmetic only.
+/// Car types that can be bought with coins. They are cosmetic only.
+/// The index is also the drawing shape used by `CartoonCar`.
 class CarStyle {
-  const CarStyle(this.name, this.color, this.cost);
+  const CarStyle(this.name, this.cost);
   final String name;
-  final Color color;
   final int cost;
 }
 
 const List<CarStyle> carStyles = [
-  CarStyle('Red Racer', Color(0xFFFF5A5F), 0),
-  CarStyle('Blue Bolt', Color(0xFF3B9CFF), 20),
-  CarStyle('Green Zoom', Color(0xFF3CCB6B), 30),
-  CarStyle('Sunny Yellow', Color(0xFFFFC21F), 40),
-  CarStyle('Purple Comet', Color(0xFF7C5CFF), 50),
-  CarStyle('Pink Pop', Color(0xFFFF6FA8), 60),
+  CarStyle('Little Hatch', 0),
+  CarStyle('Zippy Sport', 60),
+  CarStyle('Family Van', 50),
+  CarStyle('Explorer Jeep', 80),
+  CarStyle('Pickup', 70),
+  CarStyle('Rocket Racer', 150),
+];
+
+/// Paint colours. Every colour is free for every car.
+class CarColor {
+  const CarColor(this.name, this.color);
+  final String name;
+  final Color color;
+}
+
+const List<CarColor> carColors = [
+  CarColor('Red', Color(0xFFFF5A5F)),
+  CarColor('Blue', Color(0xFF3B9CFF)),
+  CarColor('Green', Color(0xFF3CCB6B)),
+  CarColor('Yellow', Color(0xFFFFC21F)),
+  CarColor('Purple', Color(0xFF7C5CFF)),
+  CarColor('Pink', Color(0xFFFF6FA8)),
+  CarColor('Orange', Color(0xFFFF8A3D)),
+  CarColor('Teal', Color(0xFF2FB5A8)),
 ];

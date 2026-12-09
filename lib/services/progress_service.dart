@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/achievements_data.dart';
 import '../game_logic/level_session.dart';
 import '../models/player_progress.dart';
+import '../widgets/cartoon_character.dart';
 
 /// Holds the player's progress, saves it locally and notifies the UI.
 class ProgressService extends ChangeNotifier {
@@ -43,7 +44,7 @@ class ProgressService extends ChangeNotifier {
   void createProfile(String nickname, int avatar) {
     final cleaned = nickname.trim();
     progress.nickname = cleaned.isEmpty ? 'Explorer' : cleaned;
-    progress.avatar = avatar;
+    if (progress.ownedAvatars.contains(avatar)) progress.avatar = avatar;
     progress.profileCreated = true;
     _changed();
   }
@@ -100,7 +101,21 @@ class ProgressService extends ChangeNotifier {
     return earned;
   }
 
-  /// Buys a car with coins, or selects it if already owned.
+  /// Buys a character with coins. Returns false when the player cannot afford it.
+  /// Already owned characters return true and cost nothing.
+  bool buyAvatar(int index) {
+    if (index < 0 || index >= kidLooks.length) return false;
+    if (!progress.ownedAvatars.contains(index)) {
+      final cost = kidLooks[index].cost;
+      if (progress.coins < cost) return false;
+      progress.coins -= cost;
+      progress.ownedAvatars.add(index);
+      _changed();
+    }
+    return true;
+  }
+
+  /// Buys a car type with coins, or selects it if already owned.
   /// Returns false when the player cannot afford it.
   bool buyOrSelectCar(int index) {
     if (index < 0 || index >= carStyles.length) return false;
@@ -114,6 +129,13 @@ class ProgressService extends ChangeNotifier {
     _awardAchievements();
     _changed();
     return true;
+  }
+
+  /// Paints the car currently in use. Free, and other cars keep their own colour.
+  void setCarColor(int index) {
+    if (index < 0 || index >= carColors.length) return;
+    progress.carPaint[progress.selectedCar] = index;
+    _changed();
   }
 
   void setSound(bool value) {

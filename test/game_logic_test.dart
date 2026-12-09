@@ -12,6 +12,7 @@ import 'package:mathquest/game_logic/quick_challenge.dart';
 import 'package:mathquest/models/player_progress.dart';
 import 'package:mathquest/models/question.dart';
 import 'package:mathquest/services/progress_service.dart';
+import 'package:mathquest/widgets/cartoon_character.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 List<Question> loadQuestions() =>
@@ -322,20 +323,73 @@ void main() {
       expect(again.map((a) => a.id), isNot(contains('first_trip')));
     });
 
-    test('cars: cannot buy without coins, can buy with coins, can switch back', () async {
+    test('cars: types cost coins, can switch back, colours are always free', () async {
       final service = await ProgressService.load();
+      expect(carStyles[0].cost, 0);
       expect(service.buyOrSelectCar(1), isFalse);
       expect(service.progress.selectedCar, 0);
 
-      service.addCoins(25);
+      service.addCoins(carStyles[1].cost + 5);
       expect(service.buyOrSelectCar(1), isTrue);
-      expect(service.progress.coins, 25 - carStyles[1].cost);
+      expect(service.progress.coins, 5);
       expect(service.progress.selectedCar, 1);
 
       expect(service.buyOrSelectCar(0), isTrue);
-      expect(service.progress.selectedCar, 0);
       expect(service.buyOrSelectCar(1), isTrue, reason: 'owned cars are free to reselect');
-      expect(service.progress.coins, 25 - carStyles[1].cost);
+      expect(service.progress.coins, 5);
+
+      service.setCarColor(3);
+      expect(service.progress.carColor, 3);
+      expect(service.progress.coins, 5, reason: 'painting costs nothing');
+      service.buyOrSelectCar(0);
+      expect(service.progress.carColor, 0, reason: 'the hatch keeps its own colour');
+      expect(service.progress.paintOf(1), 3, reason: 'the sport car kept the colour it was given');
+      service.buyOrSelectCar(1);
+      service.setCarColor(999);
+      expect(service.progress.carColor, 3, reason: 'invalid colour is ignored');
+    });
+
+    test('cars: old colour saves are converted and the coins refunded', () {
+      final old = PlayerProgress.fromJson({
+        'coins': 10,
+        'ownedCars': [0, 1, 2],
+        'selectedCar': 2,
+      });
+      expect(old.ownedCars, {0});
+      expect(old.selectedCar, 0);
+      expect(old.carColor, 2, reason: 'keeps the colour they were driving');
+      expect(old.coins, 10 + 20 + 30);
+
+      final again = PlayerProgress.decode(old.encode());
+      expect(again.coins, old.coins, reason: 'a converted save must not refund twice');
+    });
+
+    test('characters: 4 are free, the rest need coins and cannot be selected until bought', () async {
+      final service = await ProgressService.load();
+      expect(service.progress.ownedAvatars, {0, 1, 2, 3});
+      expect(kidLooks.length, greaterThan(4));
+
+      expect(service.buyAvatar(4), isFalse);
+      service.createProfile('Lia', 4);
+      expect(service.progress.avatar, 0, reason: 'locked character must not be selectable');
+
+      service.addCoins(kidLooks[4].cost + 5);
+      expect(service.buyAvatar(4), isTrue);
+      expect(service.progress.coins, 5);
+      expect(service.buyAvatar(4), isTrue, reason: 'owned characters cost nothing again');
+      expect(service.progress.coins, 5);
+      service.createProfile('Lia', 4);
+      expect(service.progress.avatar, 4);
+    });
+
+    test('characters: purchases survive save and load, old saves still load', () async {
+      final service = await ProgressService.load();
+      service.addCoins(200);
+      service.buyAvatar(5);
+      final again = PlayerProgress.decode(service.progress.encode());
+      expect(again.ownedAvatars, contains(5));
+      final old = PlayerProgress.fromJson({'nickname': 'Old', 'avatar': 2});
+      expect(old.ownedAvatars, {0, 1, 2, 3});
     });
 
     test('reset clears progress but keeps sound settings', () async {

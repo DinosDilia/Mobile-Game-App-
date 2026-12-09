@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../data/achievements_data.dart';
@@ -12,66 +15,238 @@ import '../widgets/cartoon_character.dart';
 import '../widgets/cartoon_ui.dart';
 import 'level_intro.dart';
 
-/// The between-level activity: a cartoon car drives to the next destination.
-/// Tap coins on the way for bonus coins. At the end the destination unlocks
-/// and an optional quick challenge is offered.
+/// The between-level activity.
+///
+/// 1. The car drives in and parks, and the driver hops out.
+/// 2. The child taps coins. The character walks to each one (in the order tapped)
+///    and jumps so their head bumps the coin.
+/// 3. After the last coin the character walks back, hops into the car and the car
+///    drives to the end of the road.
+/// 4. The destination unlocks and an optional quick challenge is offered.
 class JourneyScreen extends StatefulWidget {
-  const JourneyScreen({
-    super.key,
-    required this.from,
-    required this.to,
-    this.duration = const Duration(seconds: 6),
-  });
+  const JourneyScreen({super.key, required this.from, required this.to});
 
   final GameLocation from;
   final GameLocation to;
-  final Duration duration;
 
   @override
   State<JourneyScreen> createState() => _JourneyScreenState();
 }
 
+enum _Phase { driveIn, exiting, collecting, returning, boarding, driveOut, arrived }
+
 class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _drive = AnimationController(vsync: this, duration: widget.duration);
+  // Scene layout (logical pixels, measured from the bottom of the scene).
+  static const _carW = 110.0;
+  static const _kidSize = 56.0;
+  static const _kidFeet = 34.0;
+  static const _headTop = _kidFeet + _kidSize * 0.9;
+  static const _coinBox = 52.0;
 
-  /// Where each coin sits along the road (0..1) and how high above it.
-  static const _coinPositions = [0.2, 0.34, 0.48, 0.62, 0.76];
-  static const _coinHeights = [150.0, 195.0, 150.0, 195.0, 150.0];
+  /// Where each coin sits along the road (0..1 of the width) and its height.
+  static const _coinFractions = [0.32, 0.44, 0.56, 0.68, 0.80];
+  static const _coinBottoms = [118.0, 150.0, 118.0, 150.0, 118.0];
 
-  final Set<int> _tapped = {};
-  bool _arrived = false;
+  /// Coins each collected coin is worth. They are added to the wallet on arrival.
+  static const _coinValue = 2;
+
+  static const _parkX = 0.0;
+  static const _doorX = _parkX + _carW + 22; // where the kid stands next to the car
+  static const _walkSpeed = 170.0; // pixels per second
+  static const _jumpSeconds = 0.6;
+
+  late final Ticker _ticker;
+  Duration _last = Duration.zero;
+  double _width = 360;
+
+  _Phase _phase = _Phase.driveIn;
+  double _phaseTime = 0;
+  double _carX = -_carW;
+  double _scroll = 0; // distance driven, moves the hills and road marks
+  double _wheel = 0;
+
+  double _kidX = _doorX;
+  double _kidLift = 0;
+  double _kidOpacity = 0;
+  double _walk = 0;
+  bool _walking = false;
+
+  final List<int> _queue = [];
+  final Set<int> _queued = {};
+  final Set<int> _collected = {};
+  int? _target;
+  double _jump = -1; // < 0 when not jumping, otherwise 0..1
+  bool _jumpHit = false;
+
   bool _challengeWon = false;
   int _coinsEarned = 0;
+
+  bool get _arrived => _phase == _Phase.arrived;
+
+  /// How far along the route map the little car is (0 = start, 1 = destination).
+  double get _routeProgress {
+    switch (_phase) {
+      case _Phase.driveIn:
+      case _Phase.exiting:
+        return 0;
+      case _Phase.collecting:
+        return 0.7 * _collected.length / _coinFractions.length;
+      case _Phase.returning:
+      case _Phase.boarding:
+        return 0.7;
+      case _Phase.driveOut:
+        return 0.7 + 0.3 * (_phaseTime / 2.0).clamp(0.0, 1.0);
+      case _Phase.arrived:
+        return 1;
+    }
+  }
+
+  double _coinX(int i) => _coinFractions[i] * _width;
+
+  /// How high the kid must jump so their head reaches the coin.
+  double _apex(int i) => (_coinBottoms[i] + _coinBox / 2 - 12) - _headTop;
 
   @override
   void initState() {
     super.initState();
-    _drive.addStatusListener((status) {
-      if (status == AnimationStatus.completed) _arrive();
-    });
-    _drive.forward();
+    _ticker = createTicker(_onTick)..start();
   }
 
   @override
   void dispose() {
-    _drive.dispose();
+    _ticker.dispose();
     super.dispose();
+  }
+
+  void _setPhase(_Phase phase) {
+    _phase = phase;
+    _phaseTime = 0;
+  }
+
+  void _moveCar(double x) {
+    final delta = x - _carX;
+    _carX = x;
+    _scroll += delta;
+    _wheel += delta / 11;
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt = ((elapsed - _last).inMicroseconds / 1e6).clamp(0.0, 0.05);
+    _last = elapsed;
+    if (_arrived) return;
+    _phaseTime += dt;
+    _walking = false;
+
+    switch (_phase) {
+      case _Phase.driveIn:
+        const seconds = 1.4;
+        final u = (_phaseTime / seconds).clamp(0.0, 1.0);
+        _moveCar(-_carW + (_parkX + _carW) * Curves.easeOut.transform(u));
+        if (u >= 1) {
+          _kidX = _doorX;
+          _setPhase(_Phase.exiting);
+        }
+      case _Phase.exiting:
+        const seconds = 0.45;
+        final u = (_phaseTime / seconds).clamp(0.0, 1.0);
+        _kidOpacity = u;
+        _kidX = _carX + _carW * 0.45 + (_doorX - (_carX + _carW * 0.45)) * u;
+        _kidLift = 40 * 4 * u * (1 - u);
+        if (u >= 1) {
+          _kidLift = 0;
+          _setPhase(_Phase.collecting);
+        }
+      case _Phase.collecting:
+        _collecting(dt);
+      case _Phase.returning:
+        _walking = true;
+        _walkToward(_doorX, 190, dt);
+        if ((_kidX - _doorX).abs() < 1) _setPhase(_Phase.boarding);
+      case _Phase.boarding:
+        const seconds = 0.4;
+        final u = (_phaseTime / seconds).clamp(0.0, 1.0);
+        _kidOpacity = 1 - u;
+        _kidLift = 26 * u;
+        _kidX = _doorX + (_carX + _carW * 0.45 - _doorX) * u;
+        if (u >= 1) _setPhase(_Phase.driveOut);
+      case _Phase.driveOut:
+        const seconds = 2.0;
+        final u = (_phaseTime / seconds).clamp(0.0, 1.0);
+        _moveCar(_parkX + (_width + 30 - _parkX) * Curves.easeIn.transform(u));
+        if (u >= 1) _arrive();
+      case _Phase.arrived:
+        break;
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _walkToward(double x, double speed, double dt) {
+    final dx = x - _kidX;
+    final step = speed * dt;
+    _kidX = dx.abs() <= step ? x : _kidX + dx.sign * step;
+    _walk += dt * 14;
+  }
+
+  void _collecting(double dt) {
+    if (_jump >= 0) {
+      _jump += dt / _jumpSeconds;
+      final u = _jump.clamp(0.0, 1.0);
+      _kidLift = _apex(_target!) * 4 * u * (1 - u);
+      if (!_jumpHit && u >= 0.5) {
+        _jumpHit = true;
+        _collect(_target!);
+      }
+      if (_jump >= 1) {
+        _jump = -1;
+        _kidLift = 0;
+        _target = null;
+      }
+      return;
+    }
+    if (_target == null && _queue.isNotEmpty) _target = _queue.removeAt(0);
+    final target = _target;
+    if (target != null) {
+      _walking = true;
+      _walkToward(_coinX(target), _walkSpeed, dt);
+      if ((_kidX - _coinX(target)).abs() < 1) {
+        _jump = 0;
+        _jumpHit = false;
+      }
+      return;
+    }
+    if (_collected.length == _coinFractions.length) _setPhase(_Phase.returning);
+  }
+
+  void _collect(int i) {
+    _queued.remove(i);
+    _collected.add(i);
+    AudioService.instance.play(Sfx.coin);
+  }
+
+  void _onCoinTap(int i) {
+    if (_collected.contains(i) || _queued.contains(i)) return;
+    if (_phase.index > _Phase.collecting.index) return;
+    AudioService.instance.play(Sfx.tap);
+    _queued.add(i);
+    _queue.add(i);
   }
 
   void _arrive() {
     if (_arrived || !mounted) return;
-    // Tapped coins are worth 2; coins the car drove past are worth 1.
-    final tappedCoins = _tapped.length;
-    final passedCoins = _coinPositions.length - tappedCoins;
-    _coinsEarned = tappedCoins * 2 + passedCoins;
+    // Collected coins are worth 2 each; coins left behind (when the child
+    // skips) are worth 1 each, so skipping is never a loss.
+    final left = _coinFractions.length - _collected.length;
+    _coinsEarned = _collected.length * _coinValue + left;
     AppScope.of(context).service.addCoins(_coinsEarned);
     AudioService.instance.play(Sfx.star);
-    setState(() => _arrived = true);
+    _phase = _Phase.arrived;
+    _ticker.stop();
+    setState(() {});
   }
 
   void _skip() {
-    _drive.stop();
-    _drive.value = 1;
+    _carX = _width - _carW - 20;
+    _kidOpacity = 0;
     _arrive();
   }
 
@@ -98,11 +273,27 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
     );
   }
 
+  String get _hint {
+    switch (_phase) {
+      case _Phase.driveIn:
+      case _Phase.exiting:
+      case _Phase.collecting:
+        return 'Tap the coins! 🪙';
+      case _Phase.returning:
+      case _Phase.boarding:
+        return 'All done! Back to the car...';
+      case _Phase.driveOut:
+        return 'Off we go!';
+      case _Phase.arrived:
+        return '';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final progress = AppScope.of(context).progress;
-    final carColor = carStyles[progress.selectedCar % carStyles.length].color;
-    final width = MediaQuery.of(context).size.width;
+    final carColor = carColors[progress.carColor % carColors.length].color;
+    final driverInCar = _phase == _Phase.driveIn || _phase == _Phase.driveOut || _arrived;
 
     return Scaffold(
       body: SkyBackground(
@@ -126,84 +317,106 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
                 ),
               ),
               Expanded(
-                child: AnimatedBuilder(
-                  animation: _drive,
-                  builder: (context, _) {
-                    final t = Curves.easeInOut.transform(_drive.value);
-                    const carWidth = 150.0;
-                    final carX = -carWidth + (width + carWidth - 40) * t;
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    _width = box.maxWidth;
                     return Stack(
                       clipBehavior: Clip.hardEdge,
                       children: [
-                        // Rolling hills for a sense of movement
+                        // Rolling hills and road move only while the car drives
                         Positioned(
-                          left: -((_drive.value * 220) % 220),
+                          left: -((_scroll * 0.4) % 220),
                           right: -220,
                           bottom: 110,
                           height: 120,
                           child: const CustomPaint(painter: _HillsPainter()),
                         ),
-                        // Road
                         Positioned(
                           left: 0,
                           right: 0,
                           bottom: 0,
                           height: 120,
-                          child: CustomPaint(painter: _RoadPainter(_drive.value)),
+                          child: CustomPaint(painter: _RoadPainter(_scroll / 400)),
                         ),
-                        // Destination signpost
+                        // Route map in the sky: from where, to where
                         Positioned(
-                          right: 8,
-                          bottom: 112,
-                          child: Column(
-                            children: [
-                              Text(widget.to.emoji, style: const TextStyle(fontSize: 54)),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: AppColors.ink, width: 2),
-                                ),
-                                child: Text(widget.to.name, style: AppText.small()),
-                              ),
-                            ],
+                          top: 130,
+                          left: 22,
+                          right: 22,
+                          child: _RouteMap(
+                            from: widget.from,
+                            to: widget.to,
+                            progress: _routeProgress,
                           ),
                         ),
                         // Coins
-                        for (var i = 0; i < _coinPositions.length; i++)
-                          if (!_tapped.contains(i) && carX + carWidth * 0.5 < _coinPositions[i] * width)
+                        for (var i = 0; i < _coinFractions.length; i++)
+                          if (!_collected.contains(i))
                             Positioned(
-                              left: _coinPositions[i] * width - 26,
-                              bottom: _coinHeights[i],
+                              left: _coinX(i) - _coinBox / 2,
+                              bottom: _coinBottoms[i],
                               child: _CoinButton(
                                 key: Key('coin_$i'),
-                                onTap: () {
-                                  AudioService.instance.play(Sfx.coin);
-                                  setState(() => _tapped.add(i));
-                                },
+                                queued: _queued.contains(i),
+                                onTap: () => _onCoinTap(i),
                               ),
+                            )
+                          else
+                            Positioned(
+                              left: _coinX(i) - 20,
+                              bottom: _coinBottoms[i] + 40,
+                              child: Text('+$_coinValue', style: AppText.heading(AppColors.orange))
+                                  .animate()
+                                  .moveY(begin: 0, end: -34, duration: 700.ms)
+                                  .fadeOut(delay: 350.ms, duration: 350.ms),
                             ),
-                        // Car with a driver
+                        // Car (the driver is only inside while it is driving)
                         Positioned(
-                          left: carX,
+                          left: _carX,
                           bottom: 36,
                           child: CartoonCar(
                             color: carColor,
-                            width: carWidth,
-                            wheelTurn: _drive.value * 60,
-                            driver: CartoonKid(look: progress.avatar, size: 46),
+                            shape: progress.selectedCar,
+                            width: _carW,
+                            wheelTurn: _wheel,
+                            driver: driverInCar ? CartoonKid(look: progress.avatar, size: 36) : null,
                           ),
                         ),
-                        if (!_arrived)
+                        // The character, walking and jumping for coins
+                        if (_kidOpacity > 0 && !_arrived)
                           Positioned(
-                            top: 10,
+                            left: _kidX - _kidSize / 2,
+                            bottom: _kidFeet + _kidLift + (_walking ? math.sin(_walk).abs() * 4 : 0),
+                            child: Opacity(
+                              opacity: _kidOpacity.clamp(0.0, 1.0),
+                              child: CartoonKid(
+                                look: progress.avatar,
+                                size: _kidSize,
+                                walk: _walking ? _walk : 0,
+                              ),
+                            ),
+                          ),
+                        if (!_arrived && _hint.isNotEmpty)
+                          Positioned(
+                            top: 26,
                             left: 0,
                             right: 0,
                             child: Center(
-                              child: Text('Tap the coins! 🪙', style: AppText.body())
-                                  .animate(onPlay: (c) => c.repeat(reverse: true))
-                                  .fade(begin: 0.5, end: 1, duration: 700.ms),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(color: AppColors.ink, width: 3),
+                                  boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 3))],
+                                ),
+                                child: Text(_hint, style: AppText.heading()),
+                              ).animate(onPlay: (c) => c.repeat(reverse: true)).scale(
+                                    begin: const Offset(1, 1),
+                                    end: const Offset(1.05, 1.05),
+                                    duration: 800.ms,
+                                    curve: Curves.easeInOut,
+                                  ),
                             ),
                           ),
                       ],
@@ -279,9 +492,140 @@ class _JourneyScreenState extends State<JourneyScreen> with SingleTickerProvider
   }
 }
 
+/// A small map: where we left, where we are going, and a line that fills in as we travel.
+class _RouteMap extends StatelessWidget {
+  const _RouteMap({
+    required this.from,
+    required this.to,
+    required this.progress,
+  });
+
+  final GameLocation from;
+  final GameLocation to;
+  final double progress;
+
+  static const _node = 58.0;
+
+  /// Room above the circles for the "Next stop" label.
+  static const _top = 40.0;
+
+  Widget _stop(GameLocation place, {required bool reached}) {
+    return SizedBox(
+      width: 132,
+      child: Column(
+        children: [
+          Container(
+            width: _node,
+            height: _node,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: reached ? AppColors.green : AppColors.ink, width: reached ? 5 : 3),
+            ),
+            child: Text(place.emoji, style: const TextStyle(fontSize: 30)),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.ink, width: 2),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                place.name,
+                style: AppText.small().copyWith(fontWeight: FontWeight.w700),
+                maxLines: 1,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: _top + 78,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth;
+          // The line runs between the centres of the two circles.
+          final start = 66.0;
+          final end = w - 66.0;
+          const lineY = _top + _node / 2;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(painter: _RouteLinePainter(start, end, lineY, progress)),
+              ),
+              Positioned(left: 0, top: _top, child: _stop(from, reached: true)),
+              Positioned(right: 0, top: _top, child: _stop(to, reached: progress >= 1)),
+              // "Next stop" label above the destination
+              Positioned(
+                right: 0,
+                top: 0,
+                width: 132,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.orange,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.ink, width: 2.5),
+                    ),
+                    child: Text('Next stop', style: AppText.small(Colors.white).copyWith(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _RouteLinePainter extends CustomPainter {
+  _RouteLinePainter(this.start, this.end, this.y, this.progress);
+  final double start;
+  final double end;
+  final double y;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final done = start + (end - start) * progress;
+    const dash = 9.0;
+    const gap = 7.0;
+    for (var x = start; x < end; x += dash + gap) {
+      final travelled = x < done;
+      canvas.drawLine(
+        Offset(x, y),
+        Offset((x + dash).clamp(start, end), y),
+        Paint()
+          ..color = travelled ? AppColors.green : AppColors.ink
+          ..strokeWidth = travelled ? 6 : 4
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RouteLinePainter old) => old.progress != progress || old.end != end;
+}
+
 class _CoinButton extends StatelessWidget {
-  const _CoinButton({super.key, required this.onTap});
+  const _CoinButton({super.key, required this.onTap, this.queued = false});
   final VoidCallback onTap;
+
+  /// True once tapped: the character is on the way to collect it.
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -299,7 +643,7 @@ class _CoinButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.yellow,
             shape: BoxShape.circle,
-            border: Border.all(color: AppColors.ink, width: 3),
+            border: Border.all(color: queued ? AppColors.green : AppColors.ink, width: queued ? 5 : 3),
           ),
           child: Text('RM', style: AppText.small().copyWith(fontWeight: FontWeight.w700, fontSize: 12)),
         ),

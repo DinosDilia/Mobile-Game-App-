@@ -265,7 +265,7 @@ class _QuestionCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${question.category.emoji} ${question.category.label} · ${question.difficulty.label}',
+                    '${question.category.label} · ${question.difficulty.label}',
                     style: AppText.small().copyWith(fontWeight: FontWeight.w700),
                     overflow: TextOverflow.ellipsis,
                   ),

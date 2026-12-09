@@ -1,46 +1,66 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
 class KidLook {
-  const KidLook(this.name, this.skin, this.hair, this.shirt, this.hairStyle);
+  const KidLook(this.name, this.skin, this.hair, this.shirt, this.hairStyle, [this.cost = 0]);
   final String name;
+
+  /// Coins needed to unlock this character (0 = free from the start).
+  final int cost;
   final Color skin;
   final Color hair;
   final Color shirt;
 
-  /// 0 = short curly, 1 = pigtails, 2 = round glasses + short, 3 = cap.
+  /// 0 = short curly, 1 = pigtails, 2 = round glasses + short, 3 = cap,
+  /// 4 = spiky, 5 = bun + bow, 6 = tudung, 7 = songkok, 8 = astronaut, 9 = ranger hat.
   final int hairStyle;
 }
 
-/// Four friendly characters the player can choose from.
+/// Friendly characters: the first four are free, the rest are bought with coins.
 const List<KidLook> kidLooks = [
   KidLook('Aiman', Color(0xFFE0A370), Color(0xFF3A2416), Color(0xFF3B9CFF), 0),
   KidLook('Mia', Color(0xFFF1BE94), Color(0xFF5B3A22), Color(0xFFFFC21F), 1),
   KidLook('Kenji', Color(0xFFF7D1AE), Color(0xFFE5A63A), Color(0xFFFF5A5F), 2),
   KidLook('Priya', Color(0xFFC98A5B), Color(0xFF1E1A1A), Color(0xFF3CCB6B), 3),
+  KidLook('Danial', Color(0xFFD9A06B), Color(0xFF2B1B12), Color(0xFFFF8A3D), 4, 40),
+  KidLook('Sofea', Color(0xFFF1BE94), Color(0xFF3A2416), Color(0xFFB46BFF), 5, 60),
+  KidLook('Aisyah', Color(0xFFE8B68A), Color(0xFF3A2416), Color(0xFFFF7BAC), 6, 60),
+  KidLook('Hafiz', Color(0xFFD9A06B), Color(0xFF1E1A1A), Color(0xFF2FB5A8), 7, 80),
+  KidLook('Astro', Color(0xFFF1BE94), Color(0xFF5B3A22), Color(0xFFEDEFF5), 8, 120),
+  KidLook('Ranger', Color(0xFFC98A5B), Color(0xFF1E1A1A), Color(0xFF6BBF4A), 9, 120),
 ];
+
+/// Characters every player owns from the start.
+const Set<int> freeKidLooks = {0, 1, 2, 3};
 
 /// A flat cartoon kid drawn with code (no image files needed).
 class CartoonKid extends StatelessWidget {
-  const CartoonKid({super.key, this.look = 0, this.size = 120});
+  const CartoonKid({super.key, this.look = 0, this.size = 120, this.walk});
 
   final int look;
   final double size;
+
+  /// When set, little shoes are drawn and swing with this walking phase (radians).
+  /// Null means standing still with no shoes, as on the menus.
+  final double? walk;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(painter: _KidPainter(kidLooks[look % kidLooks.length])),
+      child: CustomPaint(painter: _KidPainter(kidLooks[look % kidLooks.length], walk)),
     );
   }
 }
 
 class _KidPainter extends CustomPainter {
-  _KidPainter(this.look);
+  _KidPainter(this.look, this.walk);
   final KidLook look;
+  final double? walk;
 
   Paint _fill(Color c) => Paint()..color = c;
   Paint get _line => Paint()
@@ -55,6 +75,19 @@ class _KidPainter extends CustomPainter {
     final h = size.height;
     final headCenter = Offset(w / 2, h * 0.38);
     final headR = w * 0.28;
+
+    // Shoes (only while walking): they swing and lift in turn
+    if (walk != null) {
+      for (final side in [-1.0, 1.0]) {
+        final swing = math.sin(walk! + (side > 0 ? math.pi : 0));
+        final foot = Rect.fromCenter(
+          center: Offset(w * (0.5 + side * 0.13) + swing * w * 0.07, h * 0.98 - math.max(0, swing) * h * 0.05),
+          width: w * 0.24,
+          height: h * 0.1,
+        );
+        canvas.drawOval(foot, _fill(AppColors.ink));
+      }
+    }
 
     // Body (shirt)
     final body = RRect.fromRectAndRadius(
@@ -71,6 +104,17 @@ class _KidPainter extends CustomPainter {
         canvas.drawCircle(c, headR * 0.34, _fill(look.hair));
         canvas.drawCircle(c, headR * 0.34, _line);
       }
+    }
+
+    // Tudung (behind the face) and astronaut helmet (glass bowl)
+    if (look.hairStyle == 6) {
+      final scarf = Rect.fromCircle(center: headCenter.translate(0, headR * 0.1), radius: headR * 1.3);
+      canvas.drawOval(scarf, _fill(const Color(0xFFFF7BAC)));
+      canvas.drawOval(scarf, _line);
+    }
+    if (look.hairStyle == 8) {
+      canvas.drawCircle(headCenter, headR * 1.32, _fill(const Color(0xFFCFE8FF)));
+      canvas.drawCircle(headCenter, headR * 1.32, _line);
     }
 
     // Head
@@ -103,6 +147,79 @@ class _KidPainter extends CustomPainter {
         );
         canvas.drawRRect(brim, _fill(AppColors.purple));
         canvas.drawRRect(brim, _line);
+        break;
+      case 4: // spiky
+        final spikes = Path()..moveTo(headCenter.dx - headR, headCenter.dy - headR * 0.1);
+        for (var i = 0; i < 5; i++) {
+          final x0 = headCenter.dx - headR + i * headR * 0.4;
+          spikes
+            ..lineTo(x0 + headR * 0.1, headCenter.dy - headR * 1.4)
+            ..lineTo(x0 + headR * 0.4, headCenter.dy - headR * 0.75);
+        }
+        spikes
+          ..lineTo(headCenter.dx + headR, headCenter.dy - headR * 0.1)
+          ..quadraticBezierTo(headCenter.dx, headCenter.dy - headR * 0.55, headCenter.dx - headR, headCenter.dy - headR * 0.1)
+          ..close();
+        canvas.drawPath(spikes, hairPaint);
+        canvas.drawPath(spikes, _line);
+        break;
+      case 5: // bun and bow
+        final bun = headCenter.translate(0, -headR * 1.15);
+        canvas.drawCircle(bun, headR * 0.38, hairPaint);
+        canvas.drawCircle(bun, headR * 0.38, _line);
+        _fringe(canvas, headCenter, headR, hairPaint);
+        for (final dx in [-1.0, 1.0]) {
+          final bow = Path()
+            ..moveTo(bun.dx, bun.dy + headR * 0.42)
+            ..lineTo(bun.dx + dx * headR * 0.5, bun.dy + headR * 0.2)
+            ..lineTo(bun.dx + dx * headR * 0.5, bun.dy + headR * 0.64)
+            ..close();
+          canvas.drawPath(bow, _fill(AppColors.pink));
+          canvas.drawPath(bow, _line..strokeWidth = 2);
+        }
+        break;
+      case 6: // tudung: scarf frames the face
+        final band = Path()
+          ..addArc(Rect.fromCircle(center: headCenter, radius: headR * 1.02), 3.3, 2.55)
+          ..close();
+        canvas.drawPath(band, _fill(const Color(0xFFFF7BAC)));
+        canvas.drawPath(band, _line);
+        break;
+      case 7: // songkok
+        final cap = RRect.fromRectAndRadius(
+          Rect.fromLTWH(headCenter.dx - headR * 0.85, headCenter.dy - headR * 1.25, headR * 1.7, headR * 0.8),
+          Radius.circular(headR * 0.18),
+        );
+        canvas.drawRRect(cap, _fill(AppColors.ink));
+        canvas.drawRRect(cap, _line);
+        canvas.drawLine(
+          Offset(headCenter.dx - headR * 0.85, headCenter.dy - headR * 0.72),
+          Offset(headCenter.dx + headR * 0.85, headCenter.dy - headR * 0.72),
+          _fill(AppColors.yellow)..style = PaintingStyle.stroke..strokeWidth = 4,
+        );
+        break;
+      case 8: // astronaut: glass shine over the face
+        canvas.drawArc(
+          Rect.fromCircle(center: headCenter, radius: headR * 1.15),
+          3.6,
+          0.9,
+          false,
+          _fill(Colors.white)..style = PaintingStyle.stroke..strokeWidth = 4..strokeCap = StrokeCap.round,
+        );
+        break;
+      case 9: // ranger hat
+        final dome = Path()
+          ..addArc(Rect.fromCircle(center: headCenter.translate(0, -headR * 0.15), radius: headR * 0.9), 3.14, 3.14)
+          ..close();
+        canvas.drawPath(dome, _fill(const Color(0xFFC9A25A)));
+        canvas.drawPath(dome, _line);
+        final brimR = Rect.fromCenter(
+          center: headCenter.translate(0, -headR * 0.2),
+          width: headR * 2.7,
+          height: headR * 0.4,
+        );
+        canvas.drawOval(brimR, _fill(const Color(0xFFC9A25A)));
+        canvas.drawOval(brimR, _line);
         break;
       default:
         _fringe(canvas, headCenter, headR, hairPaint);
@@ -156,5 +273,5 @@ class _KidPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _KidPainter oldDelegate) => oldDelegate.look != look;
+  bool shouldRepaint(covariant _KidPainter oldDelegate) => oldDelegate.look != look || oldDelegate.walk != walk;
 }

@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mathquest/data/achievements_data.dart';
 import 'package:mathquest/data/locations_data.dart';
+import 'package:mathquest/widgets/cartoon_character.dart';
 import 'package:mathquest/data/question_repository.dart';
 import 'package:mathquest/game_logic/answer_checker.dart';
 import 'package:mathquest/main.dart';
@@ -10,6 +12,7 @@ import 'package:mathquest/models/question.dart';
 import 'package:mathquest/screens/game_screen.dart';
 import 'package:mathquest/screens/home_screen.dart';
 import 'package:mathquest/screens/journey_screen.dart';
+import 'package:mathquest/screens/profile_screen.dart';
 import 'package:mathquest/screens/splash_screen.dart';
 import 'package:mathquest/screens/world_map_screen.dart';
 import 'package:mathquest/services/audio_service.dart';
@@ -112,6 +115,38 @@ void main() {
     expect(find.text('Play'), findsOneWidget);
   });
 
+  testWidgets('store: buy a character and a car, pickers only show owned items', (tester) async {
+    final service = await pumpApp(tester, home: const ProfileScreen());
+    service.addCoins(150);
+    await step(tester, 300);
+
+    // Locked characters are not in the picker, and the store has no free ones.
+    expect(find.byKey(const Key('avatar_4')), findsNothing);
+    expect(find.byKey(const Key('avatar_0')), findsOneWidget);
+    expect(find.byKey(const Key('mycar_1')), findsNothing);
+
+    await tester.scrollUntilVisible(find.byKey(const Key('store_car_1')), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byKey(const Key('store_car_1')));
+    await step(tester, 300);
+    expect(service.progress.ownedCars, contains(1));
+    expect(find.byKey(const Key('mycar_1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('store_tab_characters')));
+    await step(tester, 300);
+    await tester.tap(find.byKey(const Key('store_avatar_4')));
+    await step(tester, 300);
+    expect(service.progress.ownedAvatars, contains(4));
+    expect(find.byKey(const Key('avatar_4')), findsOneWidget);
+    expect(service.progress.coins, 150 - carStyles[1].cost - kidLooks[4].cost);
+
+    await tester.scrollUntilVisible(find.byKey(const Key('colour_2')), -300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byKey(const Key('colour_2')));
+    await step(tester, 300);
+    expect(service.progress.carColor, 2);
+  });
+
   testWidgets('world map: only level 1 is open, locked levels explain why', (tester) async {
     await pumpApp(tester, home: const WorldMapScreen());
     expect(find.byIcon(Icons.lock_rounded), findsNWidgets(gameLocations.length - 1));
@@ -154,6 +189,60 @@ void main() {
     await step(tester, 600);
     expect(find.text('Start Level 2'), findsOneWidget);
     expect(find.textContaining('New destination unlocked'), findsOneWidget);
+  });
+
+  testWidgets('journey: tapped coins are collected one by one, then the car drives to the end', (tester) async {
+    final service = await pumpApp(
+      tester,
+      home: JourneyScreen(from: locationById(1), to: locationById(2)),
+    );
+    final before = service.progress.coins;
+
+    // The car parks and the character hops out first.
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const Key('coin_0')), findsOneWidget);
+
+    // Tap all five coins at once; the character handles them in order.
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.byKey(Key('coin_$i')));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    // Nothing is collected instantly: the character still has to walk and jump.
+    expect(find.byKey(const Key('coin_4')), findsOneWidget);
+    expect(service.progress.coins, before, reason: 'nothing is collected until the character jumps');
+
+    var gone = 0;
+    var walletChangedEarly = false;
+    for (var i = 0; i < 400 && find.text('Start Level 2').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (service.progress.coins != before && find.text('Start Level 2').evaluate().isEmpty) walletChangedEarly = true;
+      for (var c = 0; c < 5; c++) {
+        // coins vanish in the order they were tapped
+        if (find.byKey(Key('coin_$c')).evaluate().isEmpty) {
+          expect(gone, greaterThanOrEqualTo(c), reason: 'coin $c collected out of order');
+          gone = c + 1;
+        }
+      }
+    }
+    expect(walletChangedEarly, isFalse, reason: 'the wallet only changes when the car arrives');
+    await step(tester, 1000); // let the last "+2" animation finish
+    expect(find.text('Start Level 2'), findsOneWidget);
+    expect(service.progress.coins, before + 5 * 2, reason: 'each collected coin is worth 2');
+  });
+
+  testWidgets('journey: skipping gives 1 coin for each coin left behind', (tester) async {
+    final service = await pumpApp(
+      tester,
+      home: JourneyScreen(from: locationById(1), to: locationById(2)),
+    );
+    final before = service.progress.coins;
+    await step(tester, 300);
+    await tester.tap(find.text('Skip'));
+    await step(tester, 600);
+    expect(find.text('Start Level 2'), findsOneWidget);
+    expect(service.progress.coins, before + 5);
   });
 
   testWidgets('wrong answer: try again, then the solution is revealed', (tester) async {
